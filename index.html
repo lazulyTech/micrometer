@@ -29,7 +29,12 @@
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 8px; }
   .bar .clock { font-variant-numeric: tabular-nums; font-size: 1rem; }
   .bar .status { color: var(--muted); }
-  .guide { display: inline-block; margin: 8px 0 0; color: var(--muted); cursor: pointer; }
+  .opts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; }
+  .guide { color: var(--muted); cursor: pointer; }
+  .seg button { border-radius: 0; padding: 6px 12px; }
+  .seg button:first-child { border-radius: 6px 0 0 6px; }
+  .seg button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+  .seg button.on { background: var(--accent); color: #fff; }
   button {
     font: inherit;
     padding: 8px 14px;
@@ -99,7 +104,12 @@
   <p id="msg" role="status"></p>
 
   <svg id="scope" viewBox="0 0 540 320" role="img" aria-label="マイクロメータの目盛り"></svg>
-  <label class="guide"><input type="checkbox" id="guide"> 補助線を表示</label>
+  <div class="opts">
+    <span class="seg" role="group" aria-label="測定範囲">
+      <button type="button" class="sub on" data-base="0" aria-pressed="true">0〜25 mm</button><button type="button" class="sub" data-base="25" aria-pressed="false">25〜50 mm</button>
+    </span>
+    <label class="guide"><input type="checkbox" id="guide"> 補助線を表示</label>
+  </div>
 
   <p class="score">今回 <b id="pt">--</b> pt(100点満点)/ 自己ベスト <b id="best">--</b> pt</p>
 
@@ -120,10 +130,12 @@
       <li>目盛りの間を10等分する気持ちで、1/1000 mm(0.001)の位置を目分量で読む。</li>
     </ol>
     <p>練習用: 値を入力して「表示」を押すと、その値のマイクロメータを表示します(出題中は使えません)。</p>
+    <p>入力は小数点以下3桁まで書きます(例: 12.340)。桁数が違うと、値が合っていても不正解(0点)になります。</p>
+    <p>範囲は、0〜25 mmでは0〜25.499 mm、25〜50 mmでは24.501〜50.499 mmの値を出題・入力できます。25〜50 mmでは、スリーブの目盛りは25 mmから始まります。</p>
     <p>誤差0.000で10点、±0.002以内で5点、それ以外は0点です。目分量の読みを考慮して、±0.002以内は「○」にしています。終了後は表の行を押すと、その問題の図をもう一度見られます。</p>
   </details>
 
-  <footer>ブラウザ内だけで動作します。自己ベストはこの端末のブラウザに保存されます。</footer>
+  <footer>ブラウザ内だけで動作します。自己ベストは範囲ごとに、この端末のブラウザに保存されます。</footer>
 </main>
 
 <script>
@@ -139,16 +151,17 @@
 
   function f(n) { return n.toFixed(2); }
 
-  var guide = false, lastM = 12345;
+  var guide = false, lastM = 12345, lastBase = 0;
 
-  function draw(m) {                       // m = 1/1000 mm 単位の整数
-    lastM = m;
-    var v = m / 1000;
-    var x0 = E - v * PX;                   // スリーブの0 mm位置
+  function draw(m, base) {                 // m = 1/1000 mm 単位の整数, base = 範囲の下限(0 または 25 mm)
+    lastM = m; lastBase = base;
+    var v = m / 1000 - base;
+    var x0 = E - v * PX;                   // スリーブの目盛り開始位置
     var s = "";
 
     // スリーブ
-    var sx = Math.max(0, x0 - 14);
+    // 25〜50 mmでは目盛りは25 mmから始まるが、基準線とスリーブは左に伸ばしておく
+    var sx = Math.max(0, x0 - 14 - (base > 0 ? 120 : 0));
     s += '<rect x="' + f(sx) + '" y="' + (Y0 - 62) + '" width="' + f(E - sx) + '" height="124" ' +
          'fill="#fff" stroke="#3a4450" stroke-width="1.5"/>';
     s += '<line x1="' + f(sx) + '" x2="' + E + '" y1="' + Y0 + '" y2="' + Y0 + '" stroke="#222" stroke-width="' + (SP * 0.2) + '"/>';
@@ -161,7 +174,7 @@
         var mm = k / 2, long = mm % 5 === 0;
         s += '<line x1="' + f(x) + '" x2="' + f(x) + '" y1="' + Y0 + '" y2="' + (Y0 - (long ? 38 : 24)) +
              '" stroke="#222" stroke-width="3"/>';
-        if (long) s += '<text x="' + f(x) + '" y="' + (Y0 - 46) + '" font-size="18" text-anchor="middle">' + mm + '</text>';
+        if (long) s += '<text x="' + f(x) + '" y="' + (Y0 - 46) + '" font-size="18" text-anchor="middle">' + (mm + base) + '</text>';
       } else {
         s += '<line x1="' + f(x) + '" x2="' + f(x) + '" y1="' + Y0 + '" y2="' + (Y0 + 24) +
              '" stroke="#222" stroke-width="3"/>';
@@ -209,14 +222,17 @@
     best: document.getElementById("best"),
     rows: document.getElementById("rows")
   };
-  var state = { qs: [], res: [], i: 0, t0: 0, tq: 0, timer: null, running: false };
+  var state = { qs: [], res: [], i: 0, t0: 0, tq: 0, timer: null, running: false, roundBase: 0 };
+  var rangeBase = 0;   // 選択中の範囲の基準(0 または 25 mm)
+  // 出題・入力できる範囲(1/1000 mm 単位)。25 mmをはさんで少し重なる
+  var RANGES = { 0: { lo: 0, hi: 25499 }, 25: { lo: 24501, hi: 50499 } };
 
-  function loadBest() {
-    try { var b = localStorage.getItem("micrometer-best"); return b === null ? null : Number(b); }
+  function loadBest(base) {
+    try { var b = localStorage.getItem("micrometer-best-" + base); return b === null ? null : Number(b); }
     catch (e) { return null; }
   }
-  function saveBest(v) { try { localStorage.setItem("micrometer-best", String(v)); } catch (e) {} }
-  function showBest() { var b = loadBest(); el.best.textContent = b === null ? "--" : String(b); }
+  function saveBest(base, v) { try { localStorage.setItem("micrometer-best-" + base, String(v)); } catch (e) {} }
+  function showBest() { var b = loadBest(rangeBase); el.best.textContent = b === null ? "--" : String(b); }
 
   function setMsg(text, info) { el.msg.textContent = text; el.msg.className = info ? "info" : ""; }
 
@@ -231,7 +247,7 @@
   }
 
   function showQuestion() {
-    draw(state.qs[state.i]);
+    draw(state.qs[state.i], state.roundBase);
     el.status.textContent = (state.i + 1) + " / " + N + " 問";
     el.ans.value = "";
     el.ans.focus();
@@ -240,7 +256,9 @@
 
   function startRound() {
     state.qs = [];
-    for (var i = 0; i < N; i++) state.qs.push(Math.floor(Math.random() * 25000));
+    state.roundBase = rangeBase;
+    var rg = RANGES[rangeBase];
+    for (var i = 0; i < N; i++) state.qs.push(rg.lo + Math.floor(Math.random() * (rg.hi - rg.lo + 1)));
     state.res = [];
     state.i = 0;
     state.running = true;
@@ -251,6 +269,7 @@
     el.submit.disabled = false;
     el.show.disabled = true;
     el.start.disabled = true;
+    setSegDisabled(true);
     state.t0 = performance.now();
     clearInterval(state.timer);
     state.timer = setInterval(tick, 50);
@@ -261,17 +280,25 @@
     var s = text.trim().replace(",", ".");
     if (!/^\d{1,2}(\.\d{1,3})?$|^\.\d{1,3}$/.test(s)) return null;
     var m = Math.round(parseFloat(s) * 1000);
-    return (m >= 0 && m <= 25000) ? m : null;
+    var rg = RANGES[rangeBase];
+    if (m < rg.lo || m > rg.hi) return null;
+    var dot = s.indexOf(".");
+    return { m: m, digits: dot < 0 ? 0 : s.length - dot - 1, text: s };
+  }
+
+  function rangeMsg() {
+    var rg = RANGES[rangeBase];
+    return (rg.lo / 1000) + "〜" + (rg.hi / 1000) + " の数値を、" + (rangeBase + 12) + ".345 のように入力してください。";
   }
 
   function addRow(r, idx) {
     var tr = document.createElement("tr");
     tr.dataset.i = idx;
     var sign = r.input - r.ans;
-    var errText = sign === 0 ? "0.000" : (sign > 0 ? "+" : "−") + (Math.abs(sign) / 1000).toFixed(3);
+    var errText = r.bad ? "桁数" : (sign === 0 ? "0.000" : (sign > 0 ? "+" : "−") + (Math.abs(sign) / 1000).toFixed(3));
     tr.innerHTML =
       "<td>" + (idx + 1) + "</td>" +
-      "<td>" + (r.input / 1000).toFixed(3) + "</td>" +
+      "<td>" + r.text + "</td>" +
       "<td>" + (r.ans / 1000).toFixed(3) + "</td>" +
       "<td>" + errText + "</td>" +
       '<td class="j ' + r.j.cls + '">' + r.j.mark + "</td>" +
@@ -286,13 +313,14 @@
     var total = state.res.reduce(function (a, r) { return a + r.j.pt; }, 0);
     var avg = state.res.reduce(function (a, r) { return a + r.sec; }, 0) / N;
     el.pt.textContent = String(total);
-    var b = loadBest();
-    if (b === null || total > b) { saveBest(total); }
+    var b = loadBest(state.roundBase);
+    if (b === null || total > b) { saveBest(state.roundBase, total); }
     showBest();
     el.status.textContent = "終了";
     el.submit.disabled = true;
     el.show.disabled = false;
     el.start.disabled = false;
+    setSegDisabled(false);
     el.start.textContent = "もう一度";
     el.rows.className = "review";
     setMsg("終了です。平均 " + avg.toFixed(2) + " s/問。表の行を押すと、その問題の図を見直せます。", true);
@@ -300,12 +328,12 @@
 
   function showValue() {
     if (state.running) return;
-    var m = parse(el.ans.value);
-    if (m === null) { setMsg("0〜25の数値を、12.345 のように入力してください。"); el.ans.focus(); return; }
+    var p = parse(el.ans.value);
+    if (p === null) { setMsg(rangeMsg()); el.ans.focus(); return; }
     var rowsAll = el.rows.querySelectorAll("tr");
     for (var i = 0; i < rowsAll.length; i++) rowsAll[i].classList.remove("sel");
-    draw(m);
-    el.status.textContent = "表示中: " + (m / 1000).toFixed(3) + " mm";
+    draw(p.m, rangeBase);
+    el.status.textContent = "表示中: " + (p.m / 1000).toFixed(3) + " mm";
     setMsg("");
   }
 
@@ -314,14 +342,15 @@
   el.form.addEventListener("submit", function (e) {
     e.preventDefault();
     if (!state.running) { showValue(); return; }
-    var m = parse(el.ans.value);
-    if (m === null) { setMsg("0〜25の数値を、12.345 のように入力してください。"); el.ans.focus(); return; }
+    var p = parse(el.ans.value);
+    if (p === null) { setMsg(rangeMsg()); el.ans.focus(); return; }
     setMsg("");
     var ans = state.qs[state.i];
+    var bad = p.digits !== 3;          // 小数点以下3桁でなければ不正解
     var r = {
-      input: m, ans: ans,
+      input: p.m, text: p.text, bad: bad, ans: ans,
       sec: (performance.now() - state.tq) / 1000,
-      j: judge(Math.abs(m - ans))
+      j: bad ? { mark: "×", cls: "ng", pt: 0 } : judge(Math.abs(p.m - ans))
     };
     state.res.push(r);
     addRow(r, state.i);
@@ -337,20 +366,48 @@
     for (var i = 0; i < rowsAll.length; i++) rowsAll[i].classList.remove("sel");
     tr.classList.add("sel");
     var idx = Number(tr.dataset.i);
-    draw(state.qs[idx]);
+    draw(state.qs[idx], state.roundBase);
     el.status.textContent = "第" + (idx + 1) + "問の図(正解 " + (state.qs[idx] / 1000).toFixed(3) + " mm)";
   });
 
   el.start.addEventListener("click", startRound);
 
+  var segBtns = document.querySelectorAll(".seg button");
+
+  function setSegDisabled(d) {
+    for (var i = 0; i < segBtns.length; i++) segBtns[i].disabled = d;
+  }
+
+  function setRange(b) {
+    rangeBase = b;
+    for (var i = 0; i < segBtns.length; i++) {
+      var on = Number(segBtns[i].dataset.base) === b;
+      segBtns[i].classList.toggle("on", on);
+      segBtns[i].setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    showBest();
+    if (!state.running) {
+      draw(b * 1000 + 12345, b);
+      el.status.textContent = "未開始";
+      setMsg("");
+    }
+  }
+
+  for (var si = 0; si < segBtns.length; si++) {
+    segBtns[si].addEventListener("click", function (e) {
+      if (state.running) return;
+      setRange(Number(e.currentTarget.dataset.base));
+    });
+  }
+
   document.getElementById("guide").addEventListener("change", function (e) {
     guide = e.target.checked;
-    draw(lastM);
+    draw(lastM, lastBase);
     if (state.running) el.ans.focus();
   });
 
   // 初期表示
-  draw(12345);
+  draw(12345, 0);
   showBest();
 })();
 </script>
