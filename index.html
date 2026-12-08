@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>マイクロメータ 読み取り練習</title>
+<meta name="description" content="マイクロメータの目盛りを1/1000 mmまで読み取る練習を10問連続で行えます。">
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #1d2733;
+    --muted: #66727f;
+    --line: #d5dae0;
+    --accent: #1f6f8b;
+    --ok: #1c8a4a;
+    --near: #b7791f;
+    --ng: #c0392b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    color: var(--ink);
+    background: #fff;
+    font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic", system-ui, sans-serif;
+    line-height: 1.6;
+  }
+  main { max-width: 920px; margin: 0 auto; padding: 12px 16px 48px; }
+  h1 { font-size: 1.15rem; margin: 0 0 10px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 8px; }
+  .bar .clock { font-variant-numeric: tabular-nums; font-size: 1rem; }
+  .bar .status { color: var(--muted); }
+  .guide { display: inline-block; margin: 8px 0 0; color: var(--muted); cursor: pointer; }
+  button {
+    font: inherit;
+    padding: 8px 14px;
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: #fff;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  button:disabled { opacity: .4; cursor: default; }
+  button.sub { background: #fff; color: var(--accent); }
+  button:focus-visible, input:focus-visible, summary:focus-visible {
+    outline: 3px solid #8cc5da; outline-offset: 2px;
+  }
+  #scope {
+    display: block; width: 100%; max-width: 560px; height: auto;
+    border: 1px solid var(--line); border-radius: 6px; background: #f7f9fb;
+  }
+  #scope text { font-family: system-ui, sans-serif; fill: #222; }
+  form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
+  input[type="text"] {
+    font: inherit; font-size: 1.3rem; width: 8ch; padding: 4px 8px;
+    border: 1px solid #9aa5b1; border-radius: 6px;
+    font-variant-numeric: tabular-nums; text-align: right;
+  }
+  input:disabled { background: #f0f2f4; }
+  form .unit { font-size: 1.1rem; }
+  #msg { color: var(--ng); margin: 0 0 8px; }
+  #msg:empty { display: none; }
+  #msg.info { color: var(--ink); }
+  .score { margin: 12px 0 12px; }
+  .score b { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; }
+  th:first-child, td:first-child { text-align: left; }
+  td.j { text-align: center; font-weight: 700; }
+  td.j.ok { color: var(--ok); }
+  td.j.near { color: var(--near); }
+  td.j.ng { color: var(--ng); }
+  tbody.review tr { cursor: pointer; }
+  tbody.review tr:hover { background: #eef5f8; }
+  tr.sel { background: #e3f0f5; }
+  details { margin-top: 20px; color: var(--muted); }
+  details summary { cursor: pointer; color: var(--ink); }
+  details ol, details p { margin: 8px 0; }
+  footer { margin-top: 28px; font-size: .85rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>マイクロメータ 読み取り練習</h1>
+
+  <div class="bar">
+    <button id="start" type="button">10問スタート</button>
+    <span class="status" id="status">未開始</span>
+    <span class="clock" id="clock">0.00 s</span>
+  </div>
+
+  <form id="form" autocomplete="off">
+    <input id="ans" type="text" inputmode="decimal" placeholder="0.000" aria-label="読み取り値(mm)">
+    <span class="unit">mm</span>
+    <button id="submit" type="submit" disabled>回答</button>
+    <button id="show" type="button" class="sub">表示</button>
+  </form>
+  <p id="msg" role="status"></p>
+
+  <svg id="scope" viewBox="0 0 540 320" role="img" aria-label="マイクロメータの目盛り"></svg>
+  <label class="guide"><input type="checkbox" id="guide"> 補助線を表示</label>
+
+  <p class="score">今回 <b id="pt">--</b> pt(100点満点)/ 自己ベスト <b id="best">--</b> pt</p>
+
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>#</th><th>入力値 (mm)</th><th>正解値 (mm)</th><th>誤差</th><th>判定</th><th>時間 (s)</th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+  <details>
+    <summary>読み方と採点</summary>
+    <ol>
+      <li>スリーブ(固定側)で、シンブルの端から見える最後の目盛りを読む。上側が1 mm刻み、下側が0.5 mmの位置。</li>
+      <li>シンブルの目盛りで、基線に重なっている値を読む(1目盛り = 0.01 mm)。</li>
+      <li>目盛りの間を10等分する気持ちで、1/1000 mm(0.001)の位置を目分量で読む。</li>
+    </ol>
+    <p>練習用: 値を入力して「表示」を押すと、その値のマイクロメータを表示します(出題中は使えません)。</p>
+    <p>誤差0.000で10点、±0.002以内で5点、それ以外は0点です。目分量の読みを考慮して、±0.002以内は「○」にしています。終了後は表の行を押すと、その問題の図をもう一度見られます。</p>
+  </details>
+
+  <footer>ブラウザ内だけで動作します。自己ベストはこの端末のブラウザに保存されます。</footer>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- 描画(読み取り部分を拡大した平面表示) ----------
+  var PX = 30;        // 1 mm あたりのピクセル数
+  var E = 300;        // シンブル端のx座標(固定)
+  var Y0 = 160;       // 基線のy座標
+  var SP = 24;        // シンブル1目盛り(0.01 mm)の間隔
+  var scope = document.getElementById("scope");
+
+  function f(n) { return n.toFixed(2); }
+
+  var guide = false, lastM = 12345;
+
+  function draw(m) {                       // m = 1/1000 mm 単位の整数
+    lastM = m;
+    var v = m / 1000;
+    var x0 = E - v * PX;                   // スリーブの0 mm位置
+    var s = "";
+
+    // スリーブ
+    var sx = Math.max(0, x0 - 14);
+    s += '<rect x="' + f(sx) + '" y="' + (Y0 - 62) + '" width="' + f(E - sx) + '" height="124" ' +
+         'fill="#fff" stroke="#3a4450" stroke-width="1.5"/>';
+    s += '<line x1="' + f(sx) + '" x2="' + E + '" y1="' + Y0 + '" y2="' + Y0 + '" stroke="#222" stroke-width="' + (SP * 0.2) + '"/>';
+
+    // スリーブ目盛り(0.5 mm刻み、0〜25 mm)
+    for (var k = 0; k <= 50; k++) {
+      var x = x0 + k * PX / 2;
+      if (x < 0 || x > E) continue;
+      if (k % 2 === 0) {
+        var mm = k / 2, long = mm % 5 === 0;
+        s += '<line x1="' + f(x) + '" x2="' + f(x) + '" y1="' + Y0 + '" y2="' + (Y0 - (long ? 38 : 24)) +
+             '" stroke="#222" stroke-width="3"/>';
+        if (long) s += '<text x="' + f(x) + '" y="' + (Y0 - 46) + '" font-size="18" text-anchor="middle">' + mm + '</text>';
+      } else {
+        s += '<line x1="' + f(x) + '" x2="' + f(x) + '" y1="' + Y0 + '" y2="' + (Y0 + 24) +
+             '" stroke="#222" stroke-width="3"/>';
+      }
+    }
+
+    // シンブル
+    s += '<rect x="' + E + '" y="10" width="230" height="300" fill="#eef1f4" stroke="#3a4450" stroke-width="1.5"/>';
+
+    var t = (m % 500) / 10;                // 0 〜 50 目盛り(小数含む)
+    for (var n = 0; n < 50; n++) {
+      var d = (((n - t + 25) % 50) + 50) % 50 - 25;   // -25 〜 25(正は基線より上)
+      var dy = d * SP;
+      if (Math.abs(dy) > 144) continue;
+      var y = Y0 - dy;
+      var big = n % 5 === 0;
+      s += '<line x1="' + E + '" x2="' + (E + (big ? 36 : 20)) + '" y1="' + f(y) + '" y2="' + f(y) +
+           '" stroke="#222" stroke-width="' + (SP * 0.2) + '"/>';
+      if (big) {
+        s += '<text x="' + (E + 48) + '" y="' + f(y) + '" font-size="20" dominant-baseline="central">' + n + '</text>';
+      }
+    }
+
+    // 基線の延長(補助線。オンのときだけ表示)
+    if (guide) {
+      s += '<line x1="' + E + '" x2="' + (E + 40) + '" y1="' + Y0 + '" y2="' + Y0 +
+           '" stroke="#1f6f8b" stroke-width="2" stroke-dasharray="4 3"/>';
+    }
+
+    scope.innerHTML = s;
+  }
+
+  // ---------- 状態 ----------
+  var N = 10;
+  var el = {
+    start: document.getElementById("start"),
+    status: document.getElementById("status"),
+    clock: document.getElementById("clock"),
+    form: document.getElementById("form"),
+    ans: document.getElementById("ans"),
+    submit: document.getElementById("submit"),
+    show: document.getElementById("show"),
+    msg: document.getElementById("msg"),
+    pt: document.getElementById("pt"),
+    best: document.getElementById("best"),
+    rows: document.getElementById("rows")
+  };
+  var state = { qs: [], res: [], i: 0, t0: 0, tq: 0, timer: null, running: false };
+
+  function loadBest() {
+    try { var b = localStorage.getItem("micrometer-best"); return b === null ? null : Number(b); }
+    catch (e) { return null; }
+  }
+  function saveBest(v) { try { localStorage.setItem("micrometer-best", String(v)); } catch (e) {} }
+  function showBest() { var b = loadBest(); el.best.textContent = b === null ? "--" : String(b); }
+
+  function setMsg(text, info) { el.msg.textContent = text; el.msg.className = info ? "info" : ""; }
+
+  function judge(err) {            // err: 1/1000 mm
+    if (err === 0) return { mark: "◎", cls: "ok", pt: 10 };
+    if (err <= 2) return { mark: "○", cls: "near", pt: 5 };
+    return { mark: "×", cls: "ng", pt: 0 };
+  }
+
+  function tick() {
+    el.clock.textContent = ((performance.now() - state.t0) / 1000).toFixed(2) + " s";
+  }
+
+  function showQuestion() {
+    draw(state.qs[state.i]);
+    el.status.textContent = (state.i + 1) + " / " + N + " 問";
+    el.ans.value = "";
+    el.ans.focus();
+    state.tq = performance.now();
+  }
+
+  function startRound() {
+    state.qs = [];
+    for (var i = 0; i < N; i++) state.qs.push(Math.floor(Math.random() * 25000));
+    state.res = [];
+    state.i = 0;
+    state.running = true;
+    el.rows.innerHTML = "";
+    el.rows.className = "";
+    el.pt.textContent = "--";
+    setMsg("");
+    el.submit.disabled = false;
+    el.show.disabled = true;
+    el.start.disabled = true;
+    state.t0 = performance.now();
+    clearInterval(state.timer);
+    state.timer = setInterval(tick, 50);
+    showQuestion();
+  }
+
+  function parse(text) {
+    var s = text.trim().replace(",", ".");
+    if (!/^\d{1,2}(\.\d{1,3})?$|^\.\d{1,3}$/.test(s)) return null;
+    var m = Math.round(parseFloat(s) * 1000);
+    return (m >= 0 && m <= 25000) ? m : null;
+  }
+
+  function addRow(r, idx) {
+    var tr = document.createElement("tr");
+    tr.dataset.i = idx;
+    var sign = r.input - r.ans;
+    var errText = sign === 0 ? "0.000" : (sign > 0 ? "+" : "−") + (Math.abs(sign) / 1000).toFixed(3);
+    tr.innerHTML =
+      "<td>" + (idx + 1) + "</td>" +
+      "<td>" + (r.input / 1000).toFixed(3) + "</td>" +
+      "<td>" + (r.ans / 1000).toFixed(3) + "</td>" +
+      "<td>" + errText + "</td>" +
+      '<td class="j ' + r.j.cls + '">' + r.j.mark + "</td>" +
+      "<td>" + r.sec.toFixed(2) + "</td>";
+    el.rows.appendChild(tr);
+  }
+
+  function finish() {
+    clearInterval(state.timer);
+    tick();
+    state.running = false;
+    var total = state.res.reduce(function (a, r) { return a + r.j.pt; }, 0);
+    var avg = state.res.reduce(function (a, r) { return a + r.sec; }, 0) / N;
+    el.pt.textContent = String(total);
+    var b = loadBest();
+    if (b === null || total > b) { saveBest(total); }
+    showBest();
+    el.status.textContent = "終了";
+    el.submit.disabled = true;
+    el.show.disabled = false;
+    el.start.disabled = false;
+    el.start.textContent = "もう一度";
+    el.rows.className = "review";
+    setMsg("終了です。平均 " + avg.toFixed(2) + " s/問。表の行を押すと、その問題の図を見直せます。", true);
+  }
+
+  function showValue() {
+    if (state.running) return;
+    var m = parse(el.ans.value);
+    if (m === null) { setMsg("0〜25の数値を、12.345 のように入力してください。"); el.ans.focus(); return; }
+    var rowsAll = el.rows.querySelectorAll("tr");
+    for (var i = 0; i < rowsAll.length; i++) rowsAll[i].classList.remove("sel");
+    draw(m);
+    el.status.textContent = "表示中: " + (m / 1000).toFixed(3) + " mm";
+    setMsg("");
+  }
+
+  el.show.addEventListener("click", showValue);
+
+  el.form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (!state.running) { showValue(); return; }
+    var m = parse(el.ans.value);
+    if (m === null) { setMsg("0〜25の数値を、12.345 のように入力してください。"); el.ans.focus(); return; }
+    setMsg("");
+    var ans = state.qs[state.i];
+    var r = {
+      input: m, ans: ans,
+      sec: (performance.now() - state.tq) / 1000,
+      j: judge(Math.abs(m - ans))
+    };
+    state.res.push(r);
+    addRow(r, state.i);
+    state.i++;
+    if (state.i >= N) finish(); else showQuestion();
+  });
+
+  el.rows.addEventListener("click", function (e) {
+    if (state.running) return;
+    var tr = e.target.closest("tr");
+    if (!tr || tr.dataset.i === undefined) return;
+    var rowsAll = el.rows.querySelectorAll("tr");
+    for (var i = 0; i < rowsAll.length; i++) rowsAll[i].classList.remove("sel");
+    tr.classList.add("sel");
+    var idx = Number(tr.dataset.i);
+    draw(state.qs[idx]);
+    el.status.textContent = "第" + (idx + 1) + "問の図(正解 " + (state.qs[idx] / 1000).toFixed(3) + " mm)";
+  });
+
+  el.start.addEventListener("click", startRound);
+
+  document.getElementById("guide").addEventListener("change", function (e) {
+    guide = e.target.checked;
+    draw(lastM);
+    if (state.running) el.ans.focus();
+  });
+
+  // 初期表示
+  draw(12345);
+  showBest();
+})();
+</script>
+</body>
+</html>
